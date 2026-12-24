@@ -4045,6 +4045,24 @@ components:
           type: string
         overrides:
           $ref: '#/components/schemas/QueryOverrides'
+        filter:
+          $ref: '#/components/schemas/MetadataFilter'
+    MetadataFilter:
+      type: object
+      description: |
+        Only documents whose metadata has, for every field named here, one of the values given for it.
+        Compared exactly. Applied on top of the caller's permissions.
+      minProperties: 1
+      maxProperties: 10
+      additionalProperties:
+        type: array
+        minItems: 1
+        maxItems: 100
+        items:
+          type: string
+      example:
+        lang: [en]
+        team: [docs, support]
     ContextItem:
       type: object
       properties:
@@ -4127,6 +4145,8 @@ components:
           maximum: 100
         collection:
           type: string
+        filter:
+          $ref: '#/components/schemas/MetadataFilter'
     SearchResponse:
       type: object
       properties:
