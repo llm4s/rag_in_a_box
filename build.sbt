@@ -120,7 +120,7 @@ lazy val core = (project in file("ragbox-core"))
       "org.llm4s" %% "llm4s-observability-prometheus" % llm4sVersion,
 
       // Streamed answers, and the addresses of trusted proxies in the configuration. The versions http4s asks for
-      "co.fs2" %% "fs2-core" % "3.15.0",
+      "co.fs2" %% "fs2-core" % "3.16.0",
       "com.comcast" %% "ip4s-core" % "3.8.0",
 
       // JSON
