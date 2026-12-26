@@ -264,6 +264,7 @@ final case class QueryOverrides(
  * @param includeMetadata Whether contexts carry their chunk metadata (default true)
  * @param experimentId Optional experiment ID to track this query
  * @param overrides Optional parameter overrides for experimentation
+ * @param filter Document metadata every context must have: for each field, one of the given values
  */
 final case class QueryRequest(
   question: String,
@@ -271,7 +272,8 @@ final case class QueryRequest(
   topK: Option[Int] = None,
   includeMetadata: Option[Boolean] = Some(true),
   experimentId: Option[String] = None,
-  overrides: Option[QueryOverrides] = None
+  overrides: Option[QueryOverrides] = None,
+  filter: Option[Map[String, Seq[String]]] = None
 ) derives Codec.AsObject
 
 /**
@@ -341,11 +343,14 @@ final case class UsageInfo(
 
 /**
  * Request to search without answer generation.
+ *
+ * @param filter as in [[QueryRequest]]
  */
 final case class SearchRequest(
   query: String,
   topK: Option[Int] = None,
-  collection: Option[String] = None
+  collection: Option[String] = None,
+  filter: Option[Map[String, Seq[String]]] = None
 ) derives Codec.AsObject
 
 /**
