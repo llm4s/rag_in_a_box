@@ -417,6 +417,27 @@ jobs:
           [ "$(grep -c 'name: sidecar' /tmp/all.yaml)" = 2 ]
           if grep 'name: sidecar' /tmp/job.yaml; then echo "the migration job has extra containers"; exit 1; fi
 
+      - name: Render chart with the document text limit
+        run: |
+          set -euo pipefail
+          common="--set secrets.security.jwtSecret=ci-jwt-secret-0123456789abcdef0123456789 --set secrets.security.adminPassword=ci-admin-password --set postgresql.auth.password=ci-db-password"
+          chart() { helm template ragbox deploy/helm/ragbox $common "$@"; }
+          chart --show-only templates/configmap.yaml > /tmp/document-defaults.yaml
+          grep -q '^  MAX_DOCUMENT_TEXT_MB: "50"$' /tmp/document-defaults.yaml
+          # A missing documents section (e.g. when reusing older values) keeps the server default.
+          chart --set config.documents=null --show-only templates/configmap.yaml > /tmp/document-unset.yaml
+          if grep -q 'MAX_DOCUMENT_TEXT_MB' /tmp/document-unset.yaml; then
+            echo "unset document setting rendered an environment variable"; exit 1
+          fi
+          chart --set config.documents.maxTextMb=25 --set worker.enabled=true > /tmp/document-limit.yaml
+          grep -q '^  MAX_DOCUMENT_TEXT_MB: "25"$' /tmp/document-limit.yaml
+          # Both the API and worker use the same ConfigMap.
+          [ "$(grep -A1 'configMapRef:' /tmp/document-limit.yaml | grep -c 'name: ragbox-config$')" = 2 ]
+          # Existing extraEnv overrides continue to be rendered on both servers.
+          chart --set config.documents.maxTextMb=25 --set worker.enabled=true \
+            --set-json 'extraEnv=[{"name":"MAX_DOCUMENT_TEXT_MB","value":"20"}]' > /tmp/document-override.yaml
+          [ "$(grep -A1 'name: MAX_DOCUMENT_TEXT_MB' /tmp/document-override.yaml | grep -c 'value: "20"$')" = 2 ]
+
       - name: Lint and render chart with OAuth sign-in
         run: |
           set -euo pipefail

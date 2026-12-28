@@ -84,6 +84,13 @@ data:
   REQUEST_SIZE_ENABLED: {{ .Values.config.requestSize.enabled | quote }}
   MAX_BODY_SIZE_MB: {{ .Values.config.requestSize.maxBodySizeMb | quote }}
 
+  {{- with .Values.config.documents }}
+  {{- if not (has (toString .maxTextMb) (list "" "<nil>")) }}
+
+  # Document text size
+  MAX_DOCUMENT_TEXT_MB: {{ .maxTextMb | quote }}
+  {{- end }}
+  {{- end }}
   {{- with .Values.config.queryLog }}
   {{- if not (has (toString .retentionDays) (list "" "<nil>")) }}
 

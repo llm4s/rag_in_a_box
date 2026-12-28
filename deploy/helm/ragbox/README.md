@@ -78,6 +78,7 @@ See [values.yaml](values.yaml) for the full list of configurable parameters.
 | `config.cors.allowedOrigins` | Origins allowed to call the API from a browser (`*` for any) | same-origin only |
 | `config.rateLimit.trustedProxies` | Proxies whose `X-Forwarded-For` is believed | private ranges |
 | `config.rateLimit.loginMaxAttempts` | Failed logins per IP and per username per window | `10` |
+| `config.documents.maxTextMb` | Longest extracted text of one document, in MB of UTF-8 (1–500) | `50` |
 | `config.queryLog.retentionDays` | Delete query log entries (questions and user ids) older than this many days | kept forever |
 | `config.metrics.requireAuth` | `/metrics` for administrators only | `true` |
 | `config.metrics.port` | Also serve `/metrics` without sign-in on this container port | off |

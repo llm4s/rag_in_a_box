@@ -261,6 +261,11 @@ config:
     # -- Maximum body size in MB
     maxBodySizeMb: 10
 
+  documents:
+    # -- Longest extracted text of one document, in MB of UTF-8 (1 to 500; MAX_DOCUMENT_TEXT_MB).
+    # Empty: the server's default (50).
+    maxTextMb: 50
+
   queryLog:
     # -- Delete query log entries (every question asked, with the user's id) older than this many
     # days, at least 1. Empty: kept forever.
