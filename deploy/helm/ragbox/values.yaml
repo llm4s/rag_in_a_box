@@ -291,6 +291,36 @@ config:
     format: "json"
 
 # =============================================================================
+# Monitoring (needs the Prometheus Operator)
+# =============================================================================
+
+monitoring:
+  # A PodMonitor for the servers and the workers. It needs config.metrics.port
+  podMonitor:
+    # -- Create it
+    enabled: false
+    # -- Extra labels, for a Prometheus that selects PodMonitors by them (kube-prometheus-stack: release)
+    labels: {}
+    # -- Scrape interval, such as 30s (empty: Prometheus's own)
+    interval: ""
+
+  # Alerts. docs/guide/helm-deployment.md lists them
+  prometheusRule:
+    # -- Create them
+    enabled: false
+    # -- Extra labels, for a Prometheus that selects rules by them (kube-prometheus-stack: release)
+    labels: {}
+    # -- Label matchers of this release's metrics, such as job="ragbox". Empty: those of the PodMonitor
+    selector: ""
+    # -- Alert when an ingestion source had no success for this many seconds. Set it to more than the
+    # longest interval of your schedules. Empty: no such alert, as sources need not have a schedule
+    maxSourceAgeSeconds: ""
+    # -- Alert when the 95th percentile of the search stage is above this many seconds
+    maxSearchSeconds: 1
+    # -- Alert when more than this share of the queries finds nothing (0 to 1). Compare with your usual share
+    maxNoResultsRatio: 0.2
+
+# =============================================================================
 # Ingestion
 # =============================================================================
 # Every setting is optional: unset (empty / false), its variable is not set and the app's

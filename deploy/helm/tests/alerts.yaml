@@ -1,0 +1,414 @@
+# Tests of the alerts in ../ragbox/templates/prometheusrule.yaml, for promtool. scripts/helm-monitoring-check.sh renders
+# the rules and runs them. The metrics of another release (job other/ragbox) must never set off an alert.
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: A healthy release, next to a broken one
+    interval: 1m
+    input_series:
+      - series: 'up{job="default/ragbox",pod="a"}'
+        values: '1x120'
+      - series: 'ragbox_ready{job="default/ragbox",pod="a"}'
+        values: '1x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="default/ragbox",pod="a",source="docs"}'
+        values: '0+60x120'
+      - series: 'ragbox_ingestion_paused{job="default/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_runs_total{job="default/ragbox",pod="a",source="docs",outcome="error"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_documents_total{job="default/ragbox",pod="a",source="docs",result="failed"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_removals_held_back{job="default/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_documents_oldest_waiting_seconds{job="default/ragbox",pod="a"}'
+        values: '60x120'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="ok"}'
+        values: '0+96x120'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="error"}'
+        values: '0+2x120'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="no_results"}'
+        values: '0+2x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="1"}'
+        values: '0+100x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="5"}'
+        values: '0+100x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="+Inf"}'
+        values: '0+100x120'
+      - series: 'ragbox_queries_keyword_only_total{job="default/ragbox",pod="a"}'
+        values: '0x120'
+      - series: 'ragbox_db_pool_timeouts_total{job="default/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '0x120'
+      - series: 'ragbox_db_pool_waiting_requests{job="default/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '0x120'
+      - series: 'up{job="other/ragbox",pod="a"}'
+        values: '0x120'
+      - series: 'ragbox_ready{job="other/ragbox",pod="a"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="other/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_paused{job="other/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_runs_total{job="other/ragbox",pod="a",source="docs",outcome="error"}'
+        values: '0+1x120'
+      - series: 'ragbox_ingestion_documents_total{job="other/ragbox",pod="a",source="docs",result="failed"}'
+        values: '0+1x120'
+      - series: 'ragbox_ingestion_removals_held_back{job="other/ragbox",pod="a",source="docs"}'
+        values: '7x120'
+      - series: 'ragbox_documents_oldest_waiting_seconds{job="other/ragbox",pod="a"}'
+        values: '1200x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="ok"}'
+        values: '0+1x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="error"}'
+        values: '0+50x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="no_results"}'
+        values: '0+50x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="1"}'
+        values: '0x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="5"}'
+        values: '0+100x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="+Inf"}'
+        values: '0+100x120'
+      - series: 'ragbox_queries_keyword_only_total{job="other/ragbox",pod="a"}'
+        values: '0+1x120'
+      - series: 'ragbox_db_pool_timeouts_total{job="other/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '0+1x120'
+      - series: 'ragbox_db_pool_waiting_requests{job="other/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '3x120'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: RagboxDown
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxNotReady
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxIngestionSourceStopped
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxIngestionRunFailed
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxIngestionDocumentsFailed
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxRemovalsHeldBack
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxDocumentsNotIndexed
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxQueriesFailing
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxQueriesWithoutResults
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxSearchSlow
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxQueriesKeywordOnly
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts: []
+
+  - name: Nothing is scraped
+    interval: 1m
+    input_series:
+      - series: 'up{job="other/ragbox",pod="a"}'
+        values: '1x120'
+      - series: 'ragbox_ready{job="other/ragbox",pod="a"}'
+        values: '1x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="other/ragbox",pod="a",source="docs"}'
+        values: '0+60x120'
+      - series: 'ragbox_ingestion_paused{job="other/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_runs_total{job="other/ragbox",pod="a",source="docs",outcome="error"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_documents_total{job="other/ragbox",pod="a",source="docs",result="failed"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_removals_held_back{job="other/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_documents_oldest_waiting_seconds{job="other/ragbox",pod="a"}'
+        values: '60x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="ok"}'
+        values: '0+96x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="error"}'
+        values: '0+2x120'
+      - series: 'ragbox_queries_total{job="other/ragbox",pod="a",kind="query",outcome="no_results"}'
+        values: '0+2x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="1"}'
+        values: '0+100x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="5"}'
+        values: '0+100x120'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="other/ragbox",pod="a",stage="search",le="+Inf"}'
+        values: '0+100x120'
+      - series: 'ragbox_queries_keyword_only_total{job="other/ragbox",pod="a"}'
+        values: '0x120'
+      - series: 'ragbox_db_pool_timeouts_total{job="other/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '0x120'
+      - series: 'ragbox_db_pool_waiting_requests{job="other/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RagboxDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RagboxDown
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: critical}
+            exp_annotations:
+              summary: Prometheus reaches no server of RAG in a Box
+
+  - name: One of two servers is down
+    interval: 1m
+    input_series:
+      - series: 'up{job="default/ragbox",pod="a"}'
+        values: '1x20'
+      - series: 'up{job="default/ragbox",pod="b"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RagboxDown
+        exp_alerts: []
+
+  - name: A server is not ready
+    interval: 1m
+    input_series:
+      - series: 'ragbox_ready{job="default/ragbox",pod="a"}'
+        values: '0x20'
+      - series: 'ragbox_ready{job="default/ragbox",pod="b"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RagboxNotReady
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RagboxNotReady
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: critical, job: default/ragbox, pod: a}
+            exp_annotations:
+              summary: a is not ready
+              description: GET /health/ready says which check fails.
+
+  - name: Sources without a success for an hour, on two servers, and one that is paused
+    interval: 1m
+    input_series:
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="default/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="default/ragbox",pod="a",source="old"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="default/ragbox",pod="b",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_last_success_timestamp_seconds{job="default/ragbox",pod="b",source="old"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_paused{job="default/ragbox",pod="a",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_paused{job="default/ragbox",pod="a",source="old"}'
+        values: '1x120'
+      - series: 'ragbox_ingestion_paused{job="default/ragbox",pod="b",source="docs"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_paused{job="default/ragbox",pod="b",source="old"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: RagboxIngestionSourceStopped
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RagboxIngestionSourceStopped
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, source: docs}
+            exp_annotations:
+              summary: The last success of the ingestion source docs was 1h 1m 0s ago
+
+  - name: One failed run, and one with a failed document
+    interval: 1m
+    input_series:
+      - series: 'ragbox_ingestion_runs_total{job="default/ragbox",pod="a",source="docs",outcome="error"}'
+        values: '0x9 1x110'
+      - series: 'ragbox_ingestion_runs_total{job="default/ragbox",pod="a",source="site",outcome="error"}'
+        values: '0x120'
+      - series: 'ragbox_ingestion_documents_total{job="default/ragbox",pod="a",source="site",result="failed"}'
+        values: '0x9 1x110'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RagboxIngestionRunFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: RagboxIngestionRunFailed
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, source: docs}
+            exp_annotations:
+              summary: A run of the ingestion source docs failed
+      - eval_time: 90m
+        alertname: RagboxIngestionRunFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: RagboxIngestionDocumentsFailed
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, source: site}
+            exp_annotations:
+              summary: Documents of the ingestion source site could not be ingested
+      - eval_time: 90m
+        alertname: RagboxIngestionDocumentsFailed
+        exp_alerts: []
+
+  - name: Removals wait, and so does a document. Both servers report the same
+    interval: 1m
+    input_series:
+      - series: 'ragbox_ingestion_removals_held_back{job="default/ragbox",pod="a",source="docs"}'
+        values: '7x20'
+      - series: 'ragbox_ingestion_removals_held_back{job="default/ragbox",pod="b",source="docs"}'
+        values: '7x20'
+      - series: 'ragbox_documents_oldest_waiting_seconds{job="default/ragbox",pod="a"}'
+        values: '0+60x20'
+      - series: 'ragbox_documents_oldest_waiting_seconds{job="default/ragbox",pod="b"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RagboxRemovalsHeldBack
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, source: docs}
+            exp_annotations:
+              summary: 7 removals of the ingestion source docs wait for an approval
+      - eval_time: 15m
+        alertname: RagboxDocumentsNotIndexed
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: RagboxDocumentsNotIndexed
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning}
+            exp_annotations:
+              summary: A document waits to be indexed for 16m 0s
+              description: GET /api/v1/index says which documents failed and why.
+
+  - name: One query in ten fails, and three in ten find nothing
+    interval: 1m
+    input_series:
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="ok"}'
+        values: '0+6x70'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="error"}'
+        values: '0+1x70'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="no_results"}'
+        values: '0+3x70'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: RagboxQueriesFailing
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: critical}
+            exp_annotations:
+              summary: 10% of the queries fail
+      - eval_time: 70m
+        alertname: RagboxQueriesWithoutResults
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning}
+            exp_annotations:
+              summary: 30% of the queries find nothing
+
+  - name: Too few queries to judge
+    interval: 1m
+    input_series:
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="error"}'
+        values: '0 0 1x70'
+      - series: 'ragbox_queries_total{job="default/ragbox",pod="a",kind="query",outcome="no_results"}'
+        values: '0 0 1x70'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RagboxQueriesFailing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RagboxQueriesWithoutResults
+        exp_alerts: []
+
+  - name: Every search takes between 1 and 5 seconds
+    interval: 1m
+    input_series:
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="1"}'
+        values: '0x30'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="5"}'
+        values: '0+100x30'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="search",le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RagboxSearchSlow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RagboxSearchSlow
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning}
+            exp_annotations:
+              summary: The 95th percentile of the search stage is 4.8s
+
+  - name: A slow answer is not a slow search
+    interval: 1m
+    input_series:
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="answer",le="1"}'
+        values: '0x30'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="answer",le="5"}'
+        values: '0+100x30'
+      - series: 'ragbox_query_stage_duration_seconds_bucket{job="default/ragbox",pod="a",stage="answer",le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RagboxSearchSlow
+        exp_alerts: []
+
+  - name: One question is answered from keywords only
+    interval: 1m
+    input_series:
+      - series: 'ragbox_queries_keyword_only_total{job="default/ragbox",pod="a"}'
+        values: '0x4 1x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RagboxQueriesKeywordOnly
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RagboxQueriesKeywordOnly
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning}
+            exp_annotations:
+              summary: Questions are answered from keywords only
+              description: The questions could not be embedded. Check the embedding provider and its key.
+      - eval_time: 30m
+        alertname: RagboxQueriesKeywordOnly
+        exp_alerts: []
+
+  - name: A connection comes too late
+    interval: 1m
+    input_series:
+      - series: 'ragbox_db_pool_timeouts_total{job="default/ragbox",pod="a",pool="ragbox-document-lock"}'
+        values: '0x4 1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, job: default/ragbox, pod: a, pool: ragbox-document-lock}
+            exp_annotations:
+              summary: Requests wait for a connection of ragbox-document-lock
+              description: The database pool is too small, or its queries are too slow.
+      - eval_time: 15m
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts: []
+
+  - name: Requests wait for a connection, first now and then
+    interval: 1m
+    input_series:
+      - series: 'ragbox_db_pool_waiting_requests{job="default/ragbox",pod="a",pool="ragbox-pool"}'
+        values: '2 0 2 0 2 0 2x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: RagboxDatabasePoolExhausted
+        exp_alerts:
+          - exp_labels: {namespace: default, release: ragbox, severity: warning, job: default/ragbox, pod: a, pool: ragbox-pool}
+            exp_annotations:
+              summary: Requests wait for a connection of ragbox-pool
+              description: The database pool is too small, or its queries are too slow.
