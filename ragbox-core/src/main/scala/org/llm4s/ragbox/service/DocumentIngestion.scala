@@ -114,18 +114,7 @@ final class DocumentIngestion(
    *         them, title and author
    */
   def extractText(content: Array[Byte], filename: String): IO[(String, Map[String, String])] =
-    IO.blocking(TikaDocumentExtractor.extract(content, filename)).flatMap {
-      case Left(error) =>
-        IO.raiseError(InvalidRequestError(s"Could not extract text from '$filename': ${error.message}"))
-      case Right(extracted) if extracted.text.trim.isEmpty =>
-        IO.raiseError(InvalidRequestError(s"'$filename' contains no extractable text"))
-      case Right(extracted) =>
-        val kept = extracted.metadata.collect {
-          case (key, value) if DocumentIngestion.ExtractedMetadataKeys.contains(key.toLowerCase) && value.trim.nonEmpty =>
-            key.toLowerCase.replace("dc:", "") -> value.trim.take(500)
-        }
-        IO.pure((extracted.text, kept + ("format" -> extracted.format.name)))
-    }
+    IO.blocking(DocumentIngestion.extractDocumentText(content, filename)).flatMap(IO.fromEither)
 
   /**
    * Delete a document by ID: its entry with its text first, from when on it is gone. If its vectors
@@ -857,6 +846,28 @@ object DocumentIngestion {
 
   /** Tika metadata kept on an uploaded document (lower-cased keys; `dc:` is dropped). */
   private val ExtractedMetadataKeys: Set[String] = Set("dc:title", "title", "dc:creator", "author")
+
+  private[ragbox] def isBinaryText(text: String): Boolean =
+    text.nonEmpty && text.count(_ == '\u0000') * 10 > text.length
+
+  private[ragbox] def extractDocumentText(
+    content: Array[Byte],
+    filename: String
+  ): Either[InvalidRequestError, (String, Map[String, String])] =
+    TikaDocumentExtractor.extract(content, filename) match {
+      case Left(error) =>
+        Left(InvalidRequestError(s"Could not extract text from '$filename': ${error.message}"))
+      case Right(extracted) if extracted.text.trim.isEmpty =>
+        Left(InvalidRequestError(s"'$filename' contains no extractable text"))
+      case Right(extracted) if isBinaryText(extracted.text) =>
+        Left(InvalidRequestError(s"'$filename' appears to contain binary data, not plain text"))
+      case Right(extracted) =>
+        val kept = extracted.metadata.collect {
+          case (key, value) if ExtractedMetadataKeys.contains(key.toLowerCase) && value.trim.nonEmpty =>
+            key.toLowerCase.replace("dc:", "") -> value.trim.take(500)
+        }
+        Right((extracted.text, kept + ("format" -> extracted.format.name)))
+    }
 
   /**
    * The registered hash of a document of which an earlier version was changing the vectors when it stopped.

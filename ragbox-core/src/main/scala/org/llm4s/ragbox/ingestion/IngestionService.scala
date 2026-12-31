@@ -11,7 +11,7 @@ import org.llm4s.rag.loader.s3.S3Loader
 import org.llm4s.ragbox.metrics.AppMetrics
 import org.llm4s.ragbox.model.{IngestionFailure, IngestionRun}
 import org.llm4s.ragbox.registry.SourceBacklog
-import org.llm4s.ragbox.service.{DocumentCheck, RAGService}
+import org.llm4s.ragbox.service.{DocumentCheck, DocumentIngestion, RAGService}
 import org.slf4j.LoggerFactory
 import software.amazon.awssdk.auth.credentials.{AwsBasicCredentials, StaticCredentialsProvider}
 
@@ -623,6 +623,9 @@ class IngestionService(
           IO.blocking(Option.when(results.hasNext)(results.next())).flatTap(_.traverse_(_ => resultCount.update(_ + 1))).flatMap {
             case None => IO.pure(state)
             case Some(LoadResult.Success(doc)) if doc.content.trim.isEmpty => loop(state)
+            case Some(LoadResult.Success(doc)) if DocumentIngestion.isBinaryText(doc.content) =>
+              // Not readable text, but still at the source: keep its previous version (#232)
+              recordFailure(sourceName, state.seen(doc.id), doc.id, "File appears to contain binary data, not plain text").flatMap(loop)
             case Some(LoadResult.Success(doc)) =>
               ragService.upsertSourceDocument(
                 sourceId, doc.id, doc.content, doc.metadata,

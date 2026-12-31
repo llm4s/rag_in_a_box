@@ -259,6 +259,28 @@ class SourceSyncSpec extends AnyFlatSpec with Matchers with PgVectorFixture {
     }.unsafeRunSync()
   }
 
+  it should "keep the indexed version of a file replaced with binary content (>10% U+0000)" in withContainers { pg =>
+    val dir = sourceDir("binary.txt" -> alphaText)
+    ragService(freshDatabase(pg)).use { service =>
+      IO {
+        val ingestion = IngestionService(service, ingestionConfig("alpha" -> dir))
+        def indexed = service.getDocumentRegistry.listEntries().unsafeRunSync()
+          .flatMap(e => service.getDocumentChunks(e.documentId).unsafeRunSync()).flatMap(_.chunks.map(_.content))
+        (ingestion.runAll() *> finishWaiting(service)).unsafeRunSync()
+        indexed shouldBe Seq(alphaText)
+
+        val binaryBytes = Array[Byte](0x01, 0x02, 0x00, 0x03, 0x04, 0x00, 0x05, 0x7f, 0x00, 0x41, 0x00, 0x42)
+        Files.write(dir.resolve("binary.txt"), binaryBytes)
+        val result = ingestion.runAll().unsafeRunSync().head
+        (counts(result), result.documentsFailed) shouldBe ((0, 0, 0, 0, None), 1)
+        result.failures.map(f => Path.of(f.document).getFileName.toString) shouldBe Seq("binary.txt")
+        result.failures.head.error should include("binary data")
+        ownedBy(service, "alpha").map(id => Path.of(id).getFileName.toString) shouldBe Set("binary.txt")
+        indexed shouldBe Seq(alphaText)
+      }
+    }.unsafeRunSync()
+  }
+
   it should "keep a changed document's indexed version until the new one is indexed" in withContainers { pg =>
     val alpha = sourceDir("a1.txt" -> alphaText)
     ragService(freshDatabase(pg)).use { service =>

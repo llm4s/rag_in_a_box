@@ -144,7 +144,8 @@ POST /api/v1/documents/upload
 
 Upload a file as `multipart/form-data`. Its text is extracted with llm4s's
 `TikaDocumentExtractor`: PDF, DOCX, HTML, Markdown, JSON, XML, CSV and plain text are supported
-(not `.doc`, `.pptx`, `.xlsx` or scanned PDFs); the document is then ingested exactly like
+(not `.doc`, `.pptx`, `.xlsx` or scanned PDFs); extracted text with more than 10% `U+0000` characters
+(including UTF-16 files without a BOM) is rejected as binary data. The document is then ingested exactly like
 [Upload Document](#upload).
 
 ### Query Parameters
