@@ -123,6 +123,49 @@ annotations at it (without the port, they are set only with `requireAuth: false`
 in the Service or the ingress. Keep it inside the cluster, with a NetworkPolicy if other workloads
 should not read it: the metrics show the names of collections and ingestion sources.
 
+#### Prometheus Operator {#prometheus-operator}
+
+If your cluster runs the [Prometheus Operator](https://prometheus-operator.dev), for example as part of
+kube-prometheus-stack, the chart can create a PodMonitor and alerts. Both are off by default:
+
+```yaml
+config:
+  metrics:
+    port: 9090                   # the PodMonitor scrapes this port
+monitoring:
+  podMonitor:
+    enabled: true
+    labels:
+      release: my-prometheus     # whatever your Prometheus selects by
+  prometheusRule:
+    enabled: true
+    labels:
+      release: my-prometheus
+    maxSourceAgeSeconds: 93600   # 26 hours, for sources that run daily
+```
+
+The PodMonitor covers the servers and the [workers](#workers). The alerts look only at the metrics of this
+release, and have the labels `namespace` and `release` to tell which one it is:
+
+| Alert | Severity | Fires when |
+|-------|----------|------------|
+| `RagboxDown` | critical | Prometheus reaches no server for 5 minutes |
+| `RagboxNotReady` | critical | A server is not ready for 5 minutes |
+| `RagboxIngestionSourceStopped` | warning | A source that is not paused had no success for `maxSourceAgeSeconds`. Without that setting there is no such alert. A source that never succeeded is not covered: see the next one |
+| `RagboxIngestionRunFailed` | warning | A run failed in the last hour |
+| `RagboxIngestionDocumentsFailed` | warning | Documents could not be ingested in the last hour |
+| `RagboxRemovalsHeldBack` | warning | Removals wait for [an approval](configuration.md#removal-limit) |
+| `RagboxDocumentsNotIndexed` | warning | A document waits to be indexed for more than 15 minutes |
+| `RagboxQueriesFailing` | critical | More than 5% of the queries fail |
+| `RagboxQueriesWithoutResults` | warning | More than `maxNoResultsRatio` of the queries of the last hour found nothing |
+| `RagboxSearchSlow` | warning | The 95th percentile of the search stage is above `maxSearchSeconds` for 10 minutes |
+| `RagboxQueriesKeywordOnly` | warning | Questions were answered from keywords only, as they could not be embedded |
+| `RagboxDatabasePoolExhausted` | warning | Requests got no database connection in time, or wait for one for 5 minutes |
+
+The two alerts on a share of the queries need at least 20 queries in their window, so that a single one does not
+set them off. If you scrape the servers in another way, leave the PodMonitor off and set
+`monitoring.prometheusRule.selector` to the labels your Prometheus gives them, such as `job="ragbox"`.
+
 ### Using an External Database
 
 To connect to an existing PostgreSQL instance:
@@ -464,6 +507,8 @@ worker:
 | `config.metrics.enabled` | Enable `/metrics` | `true` |
 | `config.metrics.requireAuth` | `/metrics` for administrators only | `true` |
 | `config.metrics.port` | Also serve `/metrics` without sign-in on this container port | off |
+| `monitoring.podMonitor.enabled` | [PodMonitor](#prometheus-operator) for the Prometheus Operator | `false` |
+| `monitoring.prometheusRule.enabled` | [Alerts](#prometheus-operator) for the Prometheus Operator | `false` |
 | `config.logging.format` | `json` or `text` (`LOG_FORMAT`) | `json` |
 | `database.migrateOnStart` | Servers apply pending migrations at startup (`DB_MIGRATE_ON_START`) | `true` |
 | `migrations.job.enabled` | Run the migrations in a pre-upgrade (and, with an external database's existing secret, pre-install) Job | `false` |

@@ -1,0 +1,121 @@
+{{- with .Values.monitoring.prometheusRule }}
+{{- if .enabled }}
+{{- $s := include "ragbox.metricsSelector" $ }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "ragbox.fullname" $ }}
+  labels:
+    {{- include "ragbox.labels" $ | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: ragbox
+      rules:
+        - alert: RagboxDown
+          expr: absent(up{ {{- $s -}} } == 1)
+          for: 5m
+          labels:
+            severity: critical
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: Prometheus reaches no server of RAG in a Box
+        - alert: RagboxNotReady
+          expr: ragbox_ready{ {{- $s -}} } == 0
+          for: 5m
+          labels:
+            severity: critical
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `{{ $labels.pod }} is not ready` | quote }}
+            description: GET /health/ready says which check fails.
+        {{- with .maxSourceAgeSeconds }}
+        # The last success is the same on every server
+        - alert: RagboxIngestionSourceStopped
+          expr: |-
+            time() - max by (source) (ragbox_ingestion_last_success_timestamp_seconds{ {{- $s -}} }) > {{ int64 . }}
+              unless on (source) max by (source) (ragbox_ingestion_paused{ {{- $s -}} }) == 1
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `The last success of the ingestion source {{ $labels.source }} was {{ $value | humanizeDuration }} ago` | quote }}
+        {{- end }}
+        - alert: RagboxIngestionRunFailed
+          expr: sum by (source) (increase(ragbox_ingestion_runs_total{ {{- $s -}} ,outcome="error"}[1h])) > 0
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `A run of the ingestion source {{ $labels.source }} failed` | quote }}
+        - alert: RagboxIngestionDocumentsFailed
+          expr: sum by (source) (increase(ragbox_ingestion_documents_total{ {{- $s -}} ,result="failed"}[1h])) > 0
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `Documents of the ingestion source {{ $labels.source }} could not be ingested` | quote }}
+        - alert: RagboxRemovalsHeldBack
+          expr: max by (source) (ragbox_ingestion_removals_held_back{ {{- $s -}} }) > 0
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `{{ $value }} removals of the ingestion source {{ $labels.source }} wait for an approval` | quote }}
+        # Every server counts the same documents
+        - alert: RagboxDocumentsNotIndexed
+          expr: max(ragbox_documents_oldest_waiting_seconds{ {{- $s -}} }) > 900
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `A document waits to be indexed for {{ $value | humanizeDuration }}` | quote }}
+            description: GET /api/v1/index says which documents failed and why.
+        - alert: RagboxQueriesFailing
+          expr: |-
+            sum(rate(ragbox_queries_total{ {{- $s -}} ,outcome="error"}[10m])) / sum(rate(ragbox_queries_total{ {{- $s -}} }[10m])) > 0.05
+              and sum(increase(ragbox_queries_total{ {{- $s -}} }[10m])) >= 20
+          labels:
+            severity: critical
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `{{ $value | humanizePercentage }} of the queries fail` | quote }}
+        - alert: RagboxQueriesWithoutResults
+          expr: |-
+            sum(rate(ragbox_queries_total{ {{- $s -}} ,outcome="no_results"}[1h])) / sum(rate(ragbox_queries_total{ {{- $s -}} }[1h])) > {{ .maxNoResultsRatio }}
+              and sum(increase(ragbox_queries_total{ {{- $s -}} }[1h])) >= 20
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `{{ $value | humanizePercentage }} of the queries find nothing` | quote }}
+        - alert: RagboxSearchSlow
+          expr: histogram_quantile(0.95, sum by (le) (rate(ragbox_query_stage_duration_seconds_bucket{ {{- $s -}} ,stage="search"}[5m]))) > {{ .maxSearchSeconds }}
+          for: 10m
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `The 95th percentile of the search stage is {{ $value | humanizeDuration }}` | quote }}
+        - alert: RagboxQueriesKeywordOnly
+          expr: sum(increase(ragbox_queries_keyword_only_total{ {{- $s -}} }[15m])) > 0
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: Questions are answered from keywords only
+            description: The questions could not be embedded. Check the embedding provider and its key.
+        - alert: RagboxDatabasePoolExhausted
+          expr: |-
+            increase(ragbox_db_pool_timeouts_total{ {{- $s -}} }[5m]) > 0
+              or min_over_time(ragbox_db_pool_waiting_requests{ {{- $s -}} ,pool="ragbox-pool"}[5m]) > 0
+          labels:
+            severity: warning
+            {{- include "ragbox.alertLabels" $ | nindent 12 }}
+          annotations:
+            summary: {{ `Requests wait for a connection of {{ $labels.pool }}` | quote }}
+            description: The database pool is too small, or its queries are too slow.
+{{- end }}
+{{- end }}

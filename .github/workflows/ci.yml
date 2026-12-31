@@ -444,6 +444,9 @@ jobs:
           helm template ragbox deploy/helm/ragbox $common --set config.metrics.port=9090 --show-only templates/service.yaml > /tmp/service.yaml
           if grep -E '9090|metrics' /tmp/service.yaml; then echo "the Service has the metrics port"; exit 1; fi
 
+      - name: Check the PodMonitor and the alerts
+        run: scripts/helm-monitoring-check.sh
+
       - name: Lint and render chart with and without workers
         run: |
           set -euo pipefail

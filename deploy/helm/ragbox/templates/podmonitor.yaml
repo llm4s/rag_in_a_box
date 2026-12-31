@@ -1,0 +1,29 @@
+{{- if .Values.monitoring.podMonitor.enabled }}
+{{- if not (include "ragbox.metricsPort" .) }}
+{{- fail "monitoring.podMonitor needs config.metrics.enabled and config.metrics.port" }}
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "ragbox.fullname" . }}
+  labels:
+    {{- include "ragbox.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.podMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "ragbox.selectorLabels" . | nindent 6 }}
+    # Not the pods of the database and the migration job
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [api, worker]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      {{- with .Values.monitoring.podMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}

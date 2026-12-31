@@ -81,6 +81,8 @@ See [values.yaml](values.yaml) for the full list of configurable parameters.
 | `config.queryLog.retentionDays` | Delete query log entries (questions and user ids) older than this many days | kept forever |
 | `config.metrics.requireAuth` | `/metrics` for administrators only | `true` |
 | `config.metrics.port` | Also serve `/metrics` without sign-in on this container port | off |
+| `monitoring.podMonitor.enabled` | [PodMonitor](../../../docs/guide/helm-deployment.md#prometheus-operator) for the Prometheus Operator | `false` |
+| `monitoring.prometheusRule.enabled` | [Alerts](../../../docs/guide/helm-deployment.md#prometheus-operator) for the Prometheus Operator | `false` |
 | `ingress.enabled` | Enable ingress | `false` |
 | `ingestion.*` | Ingestion settings (`INGEST_DIR`, `INGEST_SCHEDULE`, `INGEST_URL_ALLOWED_HOSTS`, ...) | unset |
 | `extraEnv` / `extraEnvFrom` | Extra variables / envFrom sources for the server and the migration job | `[]` |
@@ -279,6 +281,9 @@ It serves `/metrics` without sign-in and nothing else, and the chart points the 
 annotations at it (without the port, they are set only with `requireAuth: false`). The port is not
 in the Service or the ingress. Keep it inside the cluster, with a NetworkPolicy if other workloads
 should not read it: the metrics show the names of collections and ingestion sources.
+
+With the Prometheus Operator, the chart can also create a PodMonitor and alerts: see
+[Prometheus Operator](../../../docs/guide/helm-deployment.md#prometheus-operator).
 
 ## Upgrading
 

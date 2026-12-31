@@ -491,7 +491,8 @@ All metrics are listed in the [API reference](api/health.md#metrics).
 
 ### Alerting
 
-There is no bundled Grafana dashboard; useful alerts are:
+With Helm and the Prometheus Operator, the chart can
+[create most of these alerts](guide/helm-deployment.md#prometheus-operator). There is no bundled Grafana dashboard. Useful alerts are:
 
 - `ragbox_ready == 0` - Service not ready
 - `ragbox_component_status{component="database"} == 0` - Database unreachable

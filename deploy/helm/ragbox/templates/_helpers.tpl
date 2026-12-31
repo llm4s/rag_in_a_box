@@ -67,6 +67,27 @@ The separate metrics port, empty when it is off
 {{- end }}
 
 {{/*
+Label matchers for the alerts. The Prometheus Operator sets job to <namespace>/<name> of the PodMonitor
+*/}}
+{{- define "ragbox.metricsSelector" -}}
+{{- if .Values.monitoring.prometheusRule.selector }}
+{{- .Values.monitoring.prometheusRule.selector }}
+{{- else if .Values.monitoring.podMonitor.enabled }}
+{{- printf "job=\"%s/%s\"" .Release.Namespace (include "ragbox.fullname" .) }}
+{{- else }}
+{{- fail "monitoring.prometheusRule needs monitoring.podMonitor.enabled, or a selector for the metrics of this release" }}
+{{- end }}
+{{- end }}
+
+{{/*
+Labels of every alert, as most of them add up the pods and would not say which release they are about
+*/}}
+{{- define "ragbox.alertLabels" -}}
+namespace: {{ .Release.Namespace }}
+release: {{ .Release.Name }}
+{{- end }}
+
+{{/*
 Pod annotations: the prometheus.io/* ones, if a scraper without credentials can use them, and podAnnotations
 */}}
 {{- define "ragbox.podAnnotations" -}}
