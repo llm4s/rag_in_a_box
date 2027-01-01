@@ -133,7 +133,7 @@ object ChatRoutes {
 
     // POST /api/v1/chat/sessions/:id/messages - Send message (non-streaming)
     case (req @ POST -> Root / "api" / "v1" / "chat" / "sessions" / sessionId / "messages") as principal =>
-      receiveMessage(chatRegistry, queryLogRegistry, config, principal, sessionId, req) { exchange =>
+      receiveMessage(ragService, chatRegistry, queryLogRegistry, config, principal, sessionId, req) { exchange =>
         for {
           started <- IO.monotonic
           queryResult <- ragService.chatAs(principal, exchange.question, exchange.history, exchange.session.collectionPattern).attempt
@@ -163,7 +163,7 @@ object ChatRoutes {
     // POST /api/v1/chat/sessions/:id/messages/stream - Send message, the reply streamed as
     // Server-Sent Events while the LLM generates it (see AnswerSse)
     case (req @ POST -> Root / "api" / "v1" / "chat" / "sessions" / sessionId / "messages" / "stream") as principal =>
-      receiveMessage(chatRegistry, queryLogRegistry, config, principal, sessionId, req) { exchange =>
+      receiveMessage(ragService, chatRegistry, queryLogRegistry, config, principal, sessionId, req) { exchange =>
         // The query-log id the answer is logged under (the events' queryId)
         IO.randomUUID.map(_.toString).map { queryId =>
           AnswerSse.response(
@@ -256,6 +256,7 @@ object ChatRoutes {
    * titles a session that has none.
    */
   private def receiveMessage(
+    ragService: RAGService,
     chatRegistry: ChatSessionRegistry,
     queryLogRegistry: QueryLogRegistryBase,
     config: Option[AppConfig],
@@ -275,12 +276,15 @@ object ChatRoutes {
             history <- recentHistory(chatRegistry, sessionId, config)
             userMessage <- chatRegistry.addMessage(sessionId = sessionId, role = "user", content = body.content)
             _ <- IO.whenA(session.messageCount == 0)(chatRegistry.updateSessionTitle(sessionId, body.content))
-            response <- respond(new Exchange(chatRegistry, queryLogRegistry, principal, session, body.content, history, userMessage))
+            response <- respond(new Exchange(
+              chatRegistry, queryLogRegistry, principal, session, body.content, history, userMessage,
+              ragService.configSnapshot(topK = None, RAGService.SettingsOverride.Empty)
+            ))
           } yield response)
         }
     }
 
-  /** A stored user message, and how the reply to it is logged and stored. */
+  /** A stored user message, and how the reply to it is logged and stored. `settings` are those the reply is generated with. */
   private final class Exchange(
     chatRegistry: ChatSessionRegistry,
     queryLogRegistry: QueryLogRegistryBase,
@@ -288,7 +292,8 @@ object ChatRoutes {
     val session: ChatSession,
     val question: String,
     val history: Seq[Llm4sPipeline.ChatTurn],
-    val userMessage: ChatMessageRecord
+    val userMessage: ChatMessageRecord,
+    settings: Option[QueryConfigSnapshot]
   ) {
     private val collectionPattern = Some(session.collectionPattern)
     private val userId = Some(PermissionContext.userId(principal))
@@ -298,7 +303,10 @@ object ChatRoutes {
      * entry. An answer that cannot be logged is stored without the link.
      */
     def storeAnswer(answer: QueryResponse, totalLatencyMs: Int, queryId: Option[String]): IO[ChatMessageRecord] =
-      QueryLogging.attempt(QueryLogging.logAnswer(queryLogRegistry, question, collectionPattern, userId, totalLatencyMs, answer, id = queryId, accountId = principal.userId))
+      QueryLogging.attempt(QueryLogging.logAnswer(
+        queryLogRegistry, question, collectionPattern, userId, totalLatencyMs, answer,
+        configSnapshot = settings, id = queryId, accountId = principal.userId
+      ))
         .flatMap(logId => chatRegistry.addMessage(
           sessionId = session.id,
           role = "assistant",
@@ -322,7 +330,10 @@ object ChatRoutes {
           case _: InvalidRequestError => IO.pure(None)
           case e =>
             QueryLogging.attempt(
-              QueryLogging.logFailure(queryLogRegistry, question, collectionPattern, userId, totalLatencyMs, e, id = queryId, accountId = principal.userId))
+              QueryLogging.logFailure(
+                queryLogRegistry, question, collectionPattern, userId, totalLatencyMs, e,
+                configSnapshot = settings, id = queryId, accountId = principal.userId
+              ))
         }
         reply <- chatRegistry.addMessage(
           sessionId = session.id,

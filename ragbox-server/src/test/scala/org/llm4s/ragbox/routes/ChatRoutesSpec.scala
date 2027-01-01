@@ -441,6 +441,24 @@ class ChatRoutesSpec extends AnyFlatSpec with Matchers with PgVectorFixture {
       nextHistory shouldBe (Nil, 2)
     }
 
+    it should "log the settings an answer or a failure ran with, as /query does" in withContainers { pg =>
+      val base = TestFixtures.testAppConfig
+      val rag = MockRAGService.withConfig(base.copy(rag = base.rag.copy(reranking = base.rag.reranking.copy(strategy = " Cohere "))))
+      val logged = run(chat(freshDatabase(pg), rag = rag).use { c =>
+        for {
+          id <- c.newSession()
+          _ <- ask(c, id, "answered")
+          _ <- IO(c.rag.setError(new RuntimeException("internal detail")))
+          _ <- ask(c, id, "failed")
+          logged <- c.logs.list(None, None, None)
+        } yield logged._1
+      })
+      val current = rag.currentSettings
+      logged.map(_.failed) should contain theSameElementsAs Seq(false, true)
+      logged.map(_.configSnapshot.map(s => (s.topK, s.reranking, s.llmTemperature, s.similarityThreshold))).distinct shouldBe
+        Seq(Some((current.topK, Some("cohere"), Some(current.llmTemperature), None)))
+    }
+
     it should "write an unexpected failure to the application log once" in withContainers { pg =>
       val detail = s"only in the log of $endpoint"
       val causes = run((chat(freshDatabase(pg)), LogCapture.of("org.llm4s.ragbox.errors")).tupled.use { case (c, log) =>

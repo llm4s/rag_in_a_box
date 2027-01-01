@@ -7,7 +7,7 @@ import org.llm4s.llmconnect.model.{AssistantMessage, SystemMessage, UserMessage}
 import org.llm4s.rag.RAGQueryOptions
 import org.llm4s.rag.permissions.UserAuthorization
 import org.llm4s.ragbox.config.{AppConfig, DatabaseConfig}
-import org.llm4s.ragbox.model.{QueryMetrics, QueryResponse}
+import org.llm4s.ragbox.model.{QueryConfigSnapshot, QueryMetrics, QueryResponse}
 import org.llm4s.ragbox.registry.{QueryLogRegistry, QueryLogging}
 import org.llm4s.ragbox.service.AnswerEvent
 import org.llm4s.ragbox.service.Llm4sPipeline.ChatTurn
@@ -364,6 +364,33 @@ class Llm4sPipelineIntegrationSpec extends AnyFlatSpec with Matchers with PgVect
     slow.avgChunksRetrieved shouldBe 4.25
     byCollection(1).p95RetrievalLatencyMs shouldBe None
     titles should contain allOf ("High Latency for 'slow'", "High Zero-Result Rate for 'slow'")
+  }
+
+  "The chunk rules" should "leave reranked queries out in SQL too" in withContainers { pg =>
+    val db = freshDatabase(pg)
+    def logged(registry: QueryLogRegistry, n: Int, collection: Option[String], retrieved: Int, used: Int, snapshot: Option[QueryConfigSnapshot], failed: Boolean = false) =
+      List.fill(n)(registry.logQuery("q", collection, None, None, None, None, 100, retrieved, used, None, configSnapshot = snapshot, failed = failed)).sequence_
+    def ranWith(reranking: Option[String]) = Some(QueryConfigSnapshot(topK = 5, reranking = reranking))
+    val suggestions = run(pool(db).use { ds =>
+      for {
+        registry <- QueryLogRegistry(ds)
+        _ <- logged(registry, 20, Some("reranked"), 30, 5, ranWith(Some("cohere")))
+        _ <- logged(registry, 20, Some("both"), 30, 5, ranWith(Some("llm")))
+        // Not reranked: recorded so, recorded without it by an earlier version, and without any settings
+        _ <- logged(registry, 4, Some("both"), 20, 4, ranWith(Some("none")))
+        _ <- logged(registry, 4, Some("both"), 20, 4, ranWith(None))
+        _ <- logged(registry, 4, None, 20, 4, None)
+        _ <- logged(registry, 9, Some("both"), 0, 0, ranWith(Some("none")), failed = true)
+        now = java.time.Instant.now()
+        found <- SuggestionService(registry, testConfig(db)).generateSuggestions(Some(now.minusSeconds(3600)), Some(now.plusSeconds(60)))
+      } yield found.suggestions
+    })
+    suggestions.filter(s => s.title.startsWith("Low Chunk Utilization") || s.title == "High Retrieval Volume")
+      .map(s => (s.title, s.evidence.currentValue, s.evidence.sampleSize)) should contain theSameElementsAs Seq(
+        ("Low Chunk Utilization", 0.2, 12),
+        ("Low Chunk Utilization in 'both'", 0.2, 8),
+        ("High Retrieval Volume", 20.0, 12)
+      )
   }
 
   "The health check" should "report the build's version (sbt-dynver, through BuildInfo)" in withContainers { pg =>

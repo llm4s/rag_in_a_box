@@ -81,8 +81,8 @@ Failed queries are logged too (`failed: true`, `errorMessage`). `variant` is `ba
 (`null` when the query set none). `searchMode` is `hybrid`. Queries logged by earlier versions,
 where search could be vector-only, can have `vector-only` and `null` fusion, `rrfK` and reranking;
 queries logged before a field was recorded do not have it (`searchMode`, `llmTemperature`, and for
-the oldest `rrfK` and `reranking`). The admin UI shows it in the query's details on the Analytics
-page.
+the oldest `rrfK` and `reranking`), and chat answers of earlier versions have no `configSnapshot`.
+The admin UI shows it in the query's details on the Analytics page.
 
 ---
 

@@ -180,25 +180,12 @@ object QueryRoutes {
         similarityThreshold = requested.flatMap(_.similarityThreshold),
         llmTemperature = group.flatMap(_.llmTemperature).orElse(requested.flatMap(_.llmTemperature))
       )
-      val current = ragService.currentSettings
-      val snapshot = ragService.pipelineSettingsFor(overrides).toOption.map { settings =>
-        QueryConfigSnapshot(
-          topK = topK.getOrElse(current.topK),
-          fusionStrategy = Some(settings.fusionStrategy),
-          systemPrompt = Some(settings.systemPrompt),
-          llmTemperature = Some(overrides.llmTemperature.getOrElse(current.llmTemperature)),
-          similarityThreshold = overrides.similarityThreshold.filter(_ => settings.fusionStrategy != "keyword_only"),
-          rrfK = Option.when(settings.fusionStrategy == "rrf")(settings.rrfK),
-          reranking = Some(settings.reranking.normalizedStrategy.getOrElse(settings.reranking.strategy)),
-          searchMode = Some(QueryConfigSnapshot.HybridSearch)
-        )
-      }
       QueryPlan(
         experimentId = routing.map(_._1).orElse(body.experimentId),
         variant = routing.map(_._2),
         topK = topK,
         overrides = overrides,
-        snapshot = snapshot,
+        snapshot = ragService.configSnapshot(topK, overrides),
         filter = metadataFilter(body.filter),
         includeMetadata = body.includeMetadata.getOrElse(true)
       )

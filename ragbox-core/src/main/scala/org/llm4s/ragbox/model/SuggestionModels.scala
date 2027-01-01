@@ -200,6 +200,20 @@ object CollectionMetrics {
   }
 }
 
+/** The chunks that `queries` queries retrieved and used, in total. */
+final case class ChunkUse(queries: Int, retrieved: Long, used: Long) {
+  def averageRetrieved: Double = if (queries == 0) 0.0 else retrieved.toDouble / queries
+
+  /** The share of the retrieved chunks that was used; None if none was retrieved. */
+  def utilization: Option[Double] = Option.when(retrieved > 0)(used.toDouble / retrieved)
+
+  def +(other: ChunkUse): ChunkUse = ChunkUse(queries + other.queries, retrieved + other.retrieved, used + other.used)
+}
+
+object ChunkUse {
+  val Empty: ChunkUse = ChunkUse(0, 0, 0)
+}
+
 /**
  * Global metrics summary for analysis.
  */

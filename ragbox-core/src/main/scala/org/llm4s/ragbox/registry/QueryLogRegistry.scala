@@ -4,7 +4,7 @@ import cats.effect.IO
 import io.circe.syntax._
 import io.circe.parser._
 import org.llm4s.ragbox.db.ConnectionPool
-import org.llm4s.ragbox.model.{CollectionMetrics, CollectionQueryStats, QueryAnalyticsSummary, QueryConfigSnapshot, QueryLogEntry}
+import org.llm4s.ragbox.model.{ChunkUse, CollectionMetrics, CollectionQueryStats, QueryAnalyticsSummary, QueryConfigSnapshot, QueryLogEntry}
 
 import java.sql.{Connection, ResultSet, Timestamp}
 import java.time.Instant
@@ -428,6 +428,33 @@ class QueryLogRegistry(dataSource: DataSource) extends QueryLogRegistryBase {
           )
         }
         metrics.toSeq
+      } finally {
+        stmt.close()
+      }
+    }
+
+  override def getChunkUseWithoutReranker(from: Instant, to: Instant): IO[Map[String, ChunkUse]] =
+    ConnectionPool.withConnection(dataSource) { conn =>
+      // Queries logged before the reranker was recorded count as not reranked
+      val sql =
+        """SELECT
+          |    COALESCE(collection_pattern, '*') as collection,
+          |    COUNT(*) as queries,
+          |    SUM(chunks_retrieved) as retrieved,
+          |    SUM(chunks_used) as used
+          |FROM query_logs
+          |WHERE created_at >= ? AND created_at <= ? AND NOT failed
+          |    AND COALESCE(config_snapshot->>'reranking', 'none') = 'none'
+          |GROUP BY COALESCE(collection_pattern, '*')""".stripMargin
+      val stmt = conn.prepareStatement(sql)
+      try {
+        stmt.setQueryTimeout(30)
+        stmt.setTimestamp(1, Timestamp.from(from))
+        stmt.setTimestamp(2, Timestamp.from(to))
+        val rs = stmt.executeQuery()
+        Iterator.continually(rs).takeWhile(_.next())
+          .map(row => row.getString("collection") -> ChunkUse(row.getInt("queries"), row.getLong("retrieved"), row.getLong("used")))
+          .toMap
       } finally {
         stmt.close()
       }
