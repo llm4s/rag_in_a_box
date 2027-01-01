@@ -95,6 +95,23 @@ class RAGService(
   def pipelineSettingsFor(overrides: RAGService.SettingsOverride): Either[InvalidRequestError, PipelineSettings] =
     pipelines.settingsFor(overrides)
 
+  /** What the query log records of the settings a query given `topK` and `overrides` runs with now; None for a value llm4s has no strategy for. */
+  def configSnapshot(topK: Option[Int], overrides: RAGService.SettingsOverride): Option[QueryConfigSnapshot] = {
+    val current = currentSettings
+    pipelineSettingsFor(overrides).toOption.map { settings =>
+      QueryConfigSnapshot(
+        topK = topK.getOrElse(current.topK),
+        fusionStrategy = Some(settings.fusionStrategy),
+        systemPrompt = Some(settings.systemPrompt),
+        llmTemperature = Some(overrides.llmTemperature.getOrElse(current.llmTemperature)),
+        similarityThreshold = overrides.similarityThreshold.filter(_ => settings.fusionStrategy != "keyword_only"),
+        rrfK = Option.when(settings.fusionStrategy == "rrf")(settings.rrfK),
+        reranking = Some(settings.reranking.normalizedStrategy.getOrElse(settings.reranking.strategy)),
+        searchMode = Some(QueryConfigSnapshot.HybridSearch)
+      )
+    }
+  }
+
   /** The pipeline for the current runtime settings, built if need be (for checks and warm-up). */
   def rag: IO[RAG] = pipelines.rag
 

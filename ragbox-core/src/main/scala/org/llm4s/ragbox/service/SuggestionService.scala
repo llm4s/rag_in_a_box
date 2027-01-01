@@ -52,9 +52,10 @@ class SuggestionService(
     for {
       summary <- queryLogRegistry.getSummary(periodStart, periodEnd)
       collectionMetrics <- getCollectionMetrics(periodStart, periodEnd)
+      chunkUse <- queryLogRegistry.getChunkUseWithoutReranker(periodStart, periodEnd)
       index <- index
       configSnapshot = getCurrentConfig(index)
-      suggestions = analyzeSuggestions(summary, collectionMetrics, configSnapshot, periodStart, periodEnd, collection)
+      suggestions = analyzeSuggestions(summary, collectionMetrics, chunkUse, configSnapshot, periodStart, periodEnd, collection)
     } yield SuggestionsResponse(
       suggestions = suggestions.sortBy(s => (Severity.fromString(s.severity).map(_.priority).getOrElse(99), s.title)),
       analyzedQueries = summary.totalQueries,
@@ -92,6 +93,7 @@ class SuggestionService(
   private def analyzeSuggestions(
     summary: QueryAnalyticsSummary,
     collectionMetrics: Seq[CollectionMetrics],
+    chunkUse: Map[String, ChunkUse],
     configSnapshot: ConfigSnapshot,
     periodStart: Instant,
     periodEnd: Instant,
@@ -118,7 +120,7 @@ class SuggestionService(
     val suggestions = scala.collection.mutable.ArrayBuffer.empty[OptimizationSuggestion]
 
     // Global suggestions
-    suggestions ++= analyzeChunking(summary, configSnapshot, timeRange)
+    suggestions ++= analyzeChunking(summary, chunkUse.values.foldLeft(ChunkUse.Empty)(_ + _), configSnapshot, timeRange)
     suggestions ++= analyzeSearch(summary, configSnapshot, timeRange)
     suggestions ++= analyzeEmbedding(summary, configSnapshot, timeRange)
 
@@ -129,7 +131,7 @@ class SuggestionService(
     }
 
     filteredCollections.foreach { metrics =>
-      suggestions ++= analyzeCollectionChunking(metrics, configSnapshot, timeRange)
+      suggestions ++= analyzeCollectionChunking(metrics, chunkUse.getOrElse(metrics.collection, ChunkUse.Empty), configSnapshot, timeRange)
       suggestions ++= analyzeCollectionContent(metrics, timeRange)
     }
 
@@ -140,31 +142,39 @@ class SuggestionService(
   // Chunking Analysis
   // ============================================================
 
+  /**
+   * @param notReranked the chunks of the queries without a reranker. A reranker raises the number of retrieved chunks to
+   *                    its candidates, so many of them, or a low share used, says something about the chunks only without one
+   */
   private def analyzeChunking(
     summary: QueryAnalyticsSummary,
+    notReranked: ChunkUse,
     config: ConfigSnapshot,
     timeRange: String
   ): Seq[OptimizationSuggestion] = {
     val suggestions = scala.collection.mutable.ArrayBuffer.empty[OptimizationSuggestion]
 
     // Low chunk utilization
-    if (summary.averageChunksRetrieved > 0) {
-      val utilization = summary.averageChunksUsed / summary.averageChunksRetrieved
-
-      if (utilization < Thresholds.LowChunkUtilization && summary.averageChunksRetrieved > 5) {
+    if (notReranked.queries >= Thresholds.MinSampleSize) {
+      lowUtilization(notReranked).foreach { utilization =>
         suggestions += createSuggestion(
           suggestionType = "chunking",
           severity = "warning",
           title = "Low Chunk Utilization",
           description = f"Only ${utilization * 100}%.0f%% of retrieved chunks are being used. This suggests chunks are too large or not focused enough.",
           collection = None,
-          evidence = SuggestionEvidence("chunk_utilization", utilization, Thresholds.LowChunkUtilization, summary.totalQueries, timeRange),
+          evidence = SuggestionEvidence("chunk_utilization", utilization, Thresholds.LowChunkUtilization, notReranked.queries, timeRange),
           recommendation = "Reduce chunk size to improve precision. Smaller chunks are more likely to contain focused, relevant content.",
           estimatedImpact = "Improved retrieval precision, faster queries, lower LLM token usage",
           currentValue = Some(s"${config.chunkSize} chars"),
           suggestedValue = Some(s"${(config.chunkSize * 0.6).toInt} chars")
         )
       }
+    }
+
+    // High chunk utilization
+    if (summary.averageChunksRetrieved > 0) {
+      val utilization = summary.averageChunksUsed / summary.averageChunksRetrieved
 
       if (utilization > Thresholds.HighChunkUtilization && summary.averageRating.exists(_ < 4.0)) {
         suggestions += createSuggestion(
@@ -199,14 +209,14 @@ class SuggestionService(
     }
 
     // Very high chunks retrieved
-    if (summary.averageChunksRetrieved > Thresholds.HighChunksRetrieved) {
+    if (notReranked.queries >= Thresholds.MinSampleSize && notReranked.averageRetrieved > Thresholds.HighChunksRetrieved) {
       suggestions += createSuggestion(
         suggestionType = "chunking",
         severity = "info",
         title = "High Retrieval Volume",
-        description = f"Queries retrieve ${summary.averageChunksRetrieved}%.1f chunks on average, which may indicate very small chunks.",
+        description = f"Queries retrieve ${notReranked.averageRetrieved}%.1f chunks on average, which may indicate very small chunks.",
         collection = None,
-        evidence = SuggestionEvidence("avg_chunks_retrieved", summary.averageChunksRetrieved, Thresholds.HighChunksRetrieved.toDouble, summary.totalQueries, timeRange),
+        evidence = SuggestionEvidence("avg_chunks_retrieved", notReranked.averageRetrieved, Thresholds.HighChunksRetrieved.toDouble, notReranked.queries, timeRange),
         recommendation = "Consider increasing chunk size to reduce fragmentation and improve coherence.",
         estimatedImpact = "Better context preservation, lower search overhead",
         currentValue = Some(s"${config.chunkSize} chars"),
@@ -318,6 +328,7 @@ class SuggestionService(
 
   private def analyzeCollectionChunking(
     metrics: CollectionMetrics,
+    notReranked: ChunkUse,
     config: ConfigSnapshot,
     timeRange: String
   ): Seq[OptimizationSuggestion] = {
@@ -326,17 +337,15 @@ class SuggestionService(
     if (metrics.queryCount < 5) return Seq.empty  // Not enough data
 
     // Collection-specific utilization issues
-    if (metrics.avgChunksRetrieved > 0) {
-      val utilization = metrics.avgChunksUsed / metrics.avgChunksRetrieved
-
-      if (utilization < Thresholds.LowChunkUtilization && metrics.avgChunksRetrieved > 5) {
+    if (notReranked.queries >= 5) {
+      lowUtilization(notReranked).foreach { utilization =>
         suggestions += createSuggestion(
           suggestionType = "chunking",
           severity = "warning",
           title = s"Low Chunk Utilization in '${metrics.collection}'",
           description = f"Only ${utilization * 100}%.0f%% of retrieved chunks are used for this collection.",
           collection = Some(metrics.collection),
-          evidence = SuggestionEvidence("chunk_utilization", utilization, Thresholds.LowChunkUtilization, metrics.queryCount, timeRange),
+          evidence = SuggestionEvidence("chunk_utilization", utilization, Thresholds.LowChunkUtilization, notReranked.queries, timeRange),
           recommendation = "Configure collection-specific chunk size with PUT /api/v1/collections/{name}/config.",
           estimatedImpact = "Better precision for this collection",
           currentValue = Some(s"${config.chunkSize} chars (global)"),
@@ -451,6 +460,10 @@ class SuggestionService(
       embeddingModel = index.flatMap(_.embeddingModel).getOrElse(config.embedding.model)
     )
   }
+
+  /** The share of the retrieved chunks that was used, if it is too low. */
+  private def lowUtilization(chunks: ChunkUse): Option[Double] =
+    chunks.utilization.filter(_ < Thresholds.LowChunkUtilization && chunks.averageRetrieved > 5)
 
   private def getCollectionMetrics(from: Instant, to: Instant): IO[Seq[CollectionMetrics]] =
     queryLogRegistry.getCollectionMetrics(from, to)

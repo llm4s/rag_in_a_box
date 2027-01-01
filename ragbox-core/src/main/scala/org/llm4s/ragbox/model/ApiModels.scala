@@ -708,7 +708,11 @@ final case class QueryConfigSnapshot(
   rrfK: Option[Int] = None,
   reranking: Option[String] = None,
   searchMode: Option[String] = None
-) derives Codec.AsObject
+) derives Codec.AsObject {
+
+  /** Whether a reranker ran, as far as it was recorded. */
+  def reranked: Boolean = reranking.exists(_ != "none")
+}
 
 object QueryConfigSnapshot {
 

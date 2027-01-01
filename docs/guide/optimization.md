@@ -109,6 +109,11 @@ thresholds. These are all the rules:
 | search | warning | High Retrieval Latency | p95 retrieval latency (total minus answer generation) > 500 ms |
 | embedding | warning | Low Ratings Despite Retrieval | average rating < 2.5 with > 3 chunks retrieved on average |
 
+Low Chunk Utilization and High Retrieval Volume look only at queries without a [reranker](configuration.md#reranking), and
+need 10 of them. With a reranker, the chunks retrieved are its candidates (`RAG_RERANKING_CANDIDATES`), so many of them, or
+a low share used, says nothing about the chunk size. Queries logged without that setting, such as chat answers of earlier
+versions, count as not reranked.
+
 ### Per-collection rules
 
 Evaluated for each of the 10 most queried collection patterns with at least 5 successful queries,
@@ -117,7 +122,7 @@ PostgreSQL with `PERCENTILE_CONT`):
 
 | Type | Severity | Title | Trigger |
 |------|----------|-------|---------|
-| chunking | warning | Low Chunk Utilization in '...' | as the global rule |
+| chunking | warning | Low Chunk Utilization in '...' | as the global rule, with 5 queries without a reranker |
 | chunking | info | Consider Markdown Strategy for '...' | the name contains `docs` or `readme` and the runtime strategy is not `markdown` |
 | content | warning | Low Ratings for '...' | the collection's average rating < 2.5 |
 | content | critical | High Zero-Result Rate for '...' | > 10% of the collection's queries returned no chunks |
