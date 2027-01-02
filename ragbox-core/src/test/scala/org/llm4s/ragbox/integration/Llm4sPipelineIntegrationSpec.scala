@@ -17,6 +17,7 @@ import org.llm4s.ragbox.testkit.{FakeEmbeddings, FakeLLM, PgVectorFixture}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration._
 import scala.util.Using
 
@@ -106,6 +107,34 @@ class Llm4sPipelineIntegrationSpec extends AnyFlatSpec with Matchers with PgVect
 
     val results = run(ragService(db, embeddings, configure = keywordOnly).use(_.search("stripes", Some(5))))
     results.results.flatMap(_.documentId) shouldBe Seq("zebra")
+  }
+
+  "A question" should "be embedded again after a temporary failure of the provider, and only then" in withContainers { pg =>
+    val embeddings = FakeEmbeddings()
+    val calls = new AtomicInteger
+    def failFirst(failures: Int, status: String) = IO {
+      calls.set(0)
+      embeddings.failingStatus = Some(status)
+      embeddings.failingOn = _ => calls.incrementAndGet() <= failures
+    }
+    run(ragService(freshDatabase(pg), embeddings).use { service =>
+      def ask(failures: Int, status: String) =
+        failFirst(failures, status) *> service.search("stripes", Some(1)).map(found => (found.keywordOnly, calls.get))
+      for {
+        _ <- service.ingestDocument("Zebras have black and white stripes.", "zebra")
+        limited <- ask(failures = 2, status = "429")
+        down <- ask(failures = Int.MaxValue, status = "503")
+        refused <- ask(failures = Int.MaxValue, status = "401")
+        // A document is indexed later instead, see BackgroundIndexingSpec
+        _ <- failFirst(Int.MaxValue, "503")
+        document <- service.ingestDocument("Penguins live in the southern hemisphere.", "penguin").map(added => (added.indexed, calls.get))
+      } yield {
+        withClue("429 twice: ")(limited shouldBe (false, 3))
+        withClue("503: ")(down shouldBe (true, 3))
+        withClue("401: ")(refused shouldBe (true, 1))
+        withClue("a document: ")(document shouldBe (false, 1))
+      }
+    })
   }
 
   "An answered query" should "carry the latencies, tokens and cost llm4s traced" in withContainers { pg =>

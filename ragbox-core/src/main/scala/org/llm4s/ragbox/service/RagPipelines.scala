@@ -139,7 +139,10 @@ final class RagPipelines(
   /** Build the llm4s pipeline for `key` (blocking: it connects to the stores). Without a model it searches by keywords only. */
   private def buildRag(key: PipelineKey): IO[RAG] =
     IO.blocking {
-      val (embedding, providers) = key.embedding.fold(Llm4sPipeline.withoutEmbeddings, (_, providerRegistry))
+      // A pipeline embeds only questions; documents go through `embed`
+      val (embedding, providers) = key.embedding.fold(
+        Llm4sPipeline.withoutEmbeddings, model => (model, RetryingEmbeddings.in(providerRegistry, model.providerId))
+      )
       val effective = key.settings.applyTo(config).copy(embedding = embedding)
       scala.util.Try(
         for {
