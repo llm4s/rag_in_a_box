@@ -135,10 +135,18 @@ experiment.
 With `openai/...` models on api.openai.com, llm4s uses OpenAI's Responses API. Set `LLM_BASE_URL`
 to any other endpoint (a gateway, a proxy) and it uses Chat Completions.
 
-A model call that fails with a temporary error (rate limit, timeout, provider unavailable) is tried
-up to three times with increasing delays (llm4s's `ReliableClient`). A streamed answer is not
-retried once its first piece has been sent. After repeated failures, calls fail at once for a
-short time instead of waiting on the provider.
+For a temporary error (rate limit, timeout, provider unavailable), llm4s's `ReliableClient` makes
+up to three attempts, including the first. If the answer provider returns HTTP 429 without
+`Retry-After`, the client waits 30 seconds before each retry. Three such responses mean 60 seconds
+of waiting in addition to the time spent on the calls. If the provider supplies `Retry-After`,
+the client uses that delay within its retry limits.
+
+The Python SDK waits 30 seconds for data by default. A query can time out on the client while
+the server is still retrying. Set a longer `timeout` on `RagBoxClient` if you want to wait for
+those retries.
+
+A streamed answer is not retried once its first piece has been sent. After repeated failures,
+calls fail at once for a short time instead of waiting on the provider.
 
 ### Examples
 
