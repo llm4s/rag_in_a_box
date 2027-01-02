@@ -239,6 +239,22 @@ class IngestionScheduleSpec extends AsyncFlatSpec with AsyncIOSpec with Matchers
     }
   }
 
+  it should "check again after two minutes and the retry delay even if the first check is still stuck" in {
+    val program = for {
+      blockNext <- IO.ref(false)
+      release <- IO.deferred[Unit]
+      clock = blockNext.getAndSet(false).flatMap { stuck =>
+        // A database call that does not respond to cancellation
+        IO.whenA(stuck)(IO.uncancelable(_ => release.get)) *> IO.realTimeInstant
+      }
+      c <- cluster("2m", clock = clock)
+      // Configure before blocking the first read, since configuration also needs the clock.
+      _ <- blockNext.set(true)
+      ran <- c.server().surround(IO.sleep(126.seconds) *> c.runs.get).guarantee(release.complete(()).void)
+    } yield ran
+    TestControl.executeEmbed(program).asserting(_ shouldBe Vector(at("1970-01-01T00:02:05Z")))
+  }
+
   it should "run the other sources while the due time of one cannot be claimed, and try again every few seconds" in {
     val program = for {
       schedules <- IO(new InMemorySchedules(IO.realTimeInstant))
