@@ -166,10 +166,11 @@ not find anything relevant to the question in the indexed documents."). The LLM 
 ### When the Embedding Provider Is Down {#keyword-only}
 
 Search combines vector and keyword matching, and needs the embedding provider for the vector half.
-When the question cannot be embedded, the `rrf` and `weighted` strategies answer from keyword
-matches alone. `keywordOnly` is then `true`: relevant chunks that do not contain the question's
-words are missing, and an answer that nothing was found may be wrong. Show a notice, or ask again
-later. A `similarityThreshold` then drops every chunk.
+After a temporary failure, the question is embedded again, [within a few
+seconds](/guide/configuration#embedding-retries). If it still cannot be embedded, the `rrf` and
+`weighted` strategies answer from keyword matches alone. `keywordOnly` is then `true`: relevant
+chunks that do not contain the question's words are missing, and an answer that nothing was found
+may be wrong. Show a notice, or ask again later. A `similarityThreshold` then drops every chunk.
 
 `keywordOnly` is `false` otherwise, also with the `keyword_only` strategy, which you chose and which
 does not use the provider. `vector_only` has no keyword matches to fall back to and answers `500`.
